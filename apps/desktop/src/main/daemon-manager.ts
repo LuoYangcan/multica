@@ -62,9 +62,15 @@ import {
 } from "./daemon-auth-probe";
 import { daemonSpawnEnv } from "./daemon-spawn-env";
 import { focusEnvironmentAt, type FocusEnvironmentResult } from "./environment-focus";
+import { LOCAL_EDITION } from "./local-backend/edition";
 
 const POLL_INTERVAL_MS = 5_000;
-const PREFS_PATH = join(homedir(), ".multica", "desktop_prefs.json");
+const PREFS_PATH = join(
+  homedir(),
+  ".multica",
+  // The local edition runs beside an installed Multica; keep their choices apart.
+  LOCAL_EDITION ? "desktop_local_prefs.json" : "desktop_prefs.json",
+);
 const LOG_TAIL_RETRY_MS = 2_000;
 const LOG_TAIL_MAX_RETRIES = 5;
 // How long a start may sit in "starting" (with no /health) before we probe the
@@ -84,7 +90,8 @@ const HEALTH_PROBE_TIMEOUT_MS = 2_000;
 // misses this second independent window is no longer treated as merely busy.
 const RECOVERY_HEALTH_PROBE_TIMEOUT_MS = 10_000;
 
-const DEFAULT_PREFS: DaemonPrefs = { autoStart: true, autoStop: false };
+// The local edition's server stops with the app, leaving its daemon nothing to talk to.
+const DEFAULT_PREFS: DaemonPrefs = { autoStart: true, autoStop: LOCAL_EDITION };
 
 // Always a resolved Desktop-owned profile. "Not resolved yet" is represented by
 // `null` at every call site, never by an empty name — see daemon-profile.ts.

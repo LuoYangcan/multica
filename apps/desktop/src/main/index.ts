@@ -34,6 +34,8 @@ import { installWindowForegroundEvents, windowForeground } from "./window-foregr
 import { createRendererWebPreferences } from "./renderer-web-preferences";
 import { getAppVersion } from "./app-version";
 import { loadRuntimeConfig } from "./runtime-config-loader";
+import { LOCAL_APP_NAME, LOCAL_EDITION } from "./local-backend/edition";
+import { launchLocalBackend } from "./local-backend";
 import type { RuntimeConfigResult } from "../shared/runtime-config";
 import {
   RENDERER_ROUTE_CONTEXT_CHANNEL,
@@ -737,6 +739,10 @@ const DEV_APP_NAME = process.env.DESKTOP_APP_SUFFIX
 if (is.dev) {
   app.setName(DEV_APP_NAME);
   app.setPath("userData", join(app.getPath("appData"), DEV_APP_NAME));
+} else if (LOCAL_EDITION) {
+  // Same isolation as dev, so it runs beside an installed Multica.
+  app.setName(LOCAL_APP_NAME);
+  app.setPath("userData", join(app.getPath("appData"), LOCAL_APP_NAME));
 } else {
   // Pin the production app name in code. Electron's Linux WM_CLASS is set
   // from app.getName() when the first BrowserWindow is realized; the
@@ -749,7 +755,9 @@ if (is.dev) {
 
 // --- Protocol registration -----------------------------------------------
 
-if (process.defaultApp) {
+if (LOCAL_EDITION) {
+  // multica:// stays with the installed Multica.
+} else if (process.defaultApp) {
   // In dev, register with the path to the electron binary + app path
   app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [
     app.getAppPath(),
@@ -1113,13 +1121,26 @@ if (!gotTheLock) {
       setAppDialogLocale(typeof rawLocale === "string" ? rawLocale : null);
     });
 
+    let localSessionToken: string | null = null;
+    if (LOCAL_EDITION) {
+      const backend = await launchLocalBackend(getEffectiveLocale);
+      if (!backend.ok) {
+        app.quit();
+        return;
+      }
+      localSessionToken = backend.sessionToken;
+    }
+
     desktopInitialized = true;
     for (const saved of loadWindowSession(windowStateFile())) {
       createMainWindow(saved);
     }
+    // The renderer ignores it when already signed in to the same account.
+    if (localSessionToken) dispatchToMainRenderer("auth:token", localSessionToken);
 
     // Register first so the update quit gate can block daemon autoStop.
-    setupAutoUpdater(() => mainWindows.all(), {
+    // The local edition is built locally and has no release feed.
+    if (!LOCAL_EDITION) setupAutoUpdater(() => mainWindows.all(), {
       // Windows only (the updater ignores it elsewhere): stop the bundled
       // daemon before the installer runs so multica.exe is replaced. #8823
       daemonGate: {

@@ -9,12 +9,16 @@ import {
   type RuntimeConfigEnv,
   type RuntimeConfigResult,
 } from "../shared/runtime-config";
+import { LOCAL_EDITION, LOCAL_RUNTIME_CONFIG } from "./local-backend/edition";
 
 export async function loadRuntimeConfig(options: {
   isDev: boolean;
   env: RuntimeConfigEnv;
   configPath?: string;
 }): Promise<RuntimeConfigResult> {
+  // desktop.json belongs to the installed Multica, which reads it too.
+  if (LOCAL_EDITION) return { ok: true, config: { ...LOCAL_RUNTIME_CONFIG } };
+
   if (options.isDev) {
     try {
       return { ok: true, config: runtimeConfigFromDevEnv(options.env) };
