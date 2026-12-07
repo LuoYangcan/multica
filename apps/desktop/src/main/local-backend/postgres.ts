@@ -1,4 +1,4 @@
-import { access, appendFile, mkdir, rename, rm, writeFile } from "fs/promises";
+import { access, appendFile, mkdir, readFile, rename, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { expectSuccess, type CommandResult } from "./run-command";
 
@@ -57,11 +57,23 @@ export async function stopPostgres(
   layout: PostgresLayout,
   run: PostgresRunner,
 ): Promise<void> {
-  const pgCtl = join(layout.binDir, "pg_ctl");
-  if ((await run(pgCtl, ["-D", layout.dataDir, "status"])).code !== 0) return;
+  const pidFile = join(layout.dataDir, "postmaster.pid");
+  const firstLine = (await readFile(pidFile, "utf-8").catch(() => "")).split("\n", 1)[0];
+  const pid = Number.parseInt(firstLine, 10);
+  if (!Number.isInteger(pid) || pid <= 0) return;
+
+  const ps = await run("/bin/ps", ["-o", "command=", "-p", String(pid)]);
+  // No such process: PostgreSQL clears the stale file itself on start.
+  if (ps.code !== 0) return;
+  // After an unclean shutdown the pid may now belong to an unrelated process,
+  // which pg_ctl would signal and PostgreSQL would refuse to start over.
+  if (!ps.output.includes(` -D ${layout.dataDir}`)) {
+    await rm(pidFile, { force: true });
+    return;
+  }
   await expectSuccess(
     "pg_ctl stop",
-    run(pgCtl, ["-D", layout.dataDir, "-m", "fast", "-w", "stop"]),
+    run(join(layout.binDir, "pg_ctl"), ["-D", layout.dataDir, "-m", "fast", "-w", "stop"]),
   );
 }
 

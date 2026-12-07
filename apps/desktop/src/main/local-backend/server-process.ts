@@ -6,6 +6,7 @@ import { runCommand } from "./run-command";
 const STOP_TIMEOUT_MS = 10_000;
 const READY_TIMEOUT_MS = 60_000;
 const READY_POLL_MS = 250;
+const READY_POLL_TIMEOUT_MS = 2_000;
 
 export interface ServerLaunch {
   serverBin: string;
@@ -15,17 +16,24 @@ export interface ServerLaunch {
   pidFile: string;
 }
 
+// Matched by suffix because the app may have been moved since the orphan started.
+const BUNDLED_SERVER_SUFFIX = "/Contents/Resources/backend/server";
+
 /**
  * A force-quit leaves the server running and holding the port. Its pid file
  * survives in userData; the pid may have been reused by an unrelated process
- * since, so only a process running our server binary is signalled.
+ * since, so only a process running a bundled server binary is signalled.
  */
-export async function stopOrphanServer(pidFile: string, serverBin: string): Promise<void> {
+export async function stopOrphanServer(pidFile: string): Promise<void> {
   const pid = Number.parseInt(await readFile(pidFile, "utf-8").catch(() => ""), 10);
-  if (Number.isInteger(pid) && pid > 0 && (await executableOf(pid)) === serverBin) {
-    process.kill(pid, "SIGTERM");
+  if (
+    Number.isInteger(pid) &&
+    pid > 0 &&
+    (await executableOf(pid))?.endsWith(BUNDLED_SERVER_SUFFIX)
+  ) {
+    signal(pid, "SIGTERM");
     if (!(await waitFor(() => !isAlive(pid), STOP_TIMEOUT_MS))) {
-      process.kill(pid, "SIGKILL");
+      signal(pid, "SIGKILL");
     }
   }
   await rm(pidFile, { force: true });
@@ -56,7 +64,10 @@ export async function waitForServerReady(
       throw new Error(`server exited before becoming ready (code ${child.exitCode ?? child.signalCode})`);
     }
     try {
-      return (await fetch(`${apiUrl}/readyz`)).ok;
+      const response = await fetch(`${apiUrl}/readyz`, {
+        signal: AbortSignal.timeout(READY_POLL_TIMEOUT_MS),
+      });
+      return response.ok;
     } catch {
       return false;
     }
@@ -85,6 +96,15 @@ async function executableOf(pid: number): Promise<string | null> {
     env: process.env,
   });
   return code === 0 ? output.trim() : null;
+}
+
+/** The process may exit on its own between the check and the signal. */
+function signal(pid: number, name: NodeJS.Signals): void {
+  try {
+    process.kill(pid, name);
+  } catch {
+    // Already gone.
+  }
 }
 
 function isAlive(pid: number): boolean {

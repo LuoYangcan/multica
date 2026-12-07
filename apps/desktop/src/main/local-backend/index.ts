@@ -32,9 +32,45 @@ export async function launchLocalBackend(
   getLocale: () => string,
 ): Promise<LocalBackendLaunch> {
   const userData = app.getPath("userData");
-  const backendDir = join(process.resourcesPath, "backend");
   const logsDir = join(userData, "logs");
-  const serverBin = join(backendDir, "server");
+  const copy = dialogCopy(getLocale());
+  const log = (message: string) =>
+    appendFile(
+      join(logsDir, "backend.log"),
+      `${new Date().toISOString()} ${message}\n`,
+    ).catch(() => {});
+
+  try {
+    await mkdir(logsDir, { recursive: true });
+    // Keep the previous launch's logs one generation back.
+    await Promise.all(
+      LOG_FILES.map((name) =>
+        rename(join(logsDir, name), join(logsDir, `${name}.1`)).catch(() => {}),
+      ),
+    );
+    const backend = await createBackend(userData, logsDir, copy, log);
+    stopOnQuit(backend, log);
+    return { ok: true, sessionToken: await backend.start() };
+  } catch (error) {
+    await log(`start failed: ${errorMessage(error)}`);
+    const { response } = await dialog.showMessageBox({
+      type: "error",
+      message: copy.startFailed,
+      detail: `${errorMessage(error).slice(0, 1000)}\n\n${copy.logs(logsDir)}`,
+      buttons: [copy.openLogs, copy.quit],
+    });
+    if (response === 0) await shell.openPath(logsDir);
+    return { ok: false };
+  }
+}
+
+async function createBackend(
+  userData: string,
+  logsDir: string,
+  copy: DialogCopy,
+  log: (message: string) => Promise<void>,
+): Promise<LocalBackend> {
+  const backendDir = join(process.resourcesPath, "backend");
   const pidFile = join(userData, "server.pid");
   const postgres = {
     binDir: join(backendDir, "postgres", "bin"),
@@ -45,21 +81,6 @@ export async function launchLocalBackend(
     socketDir: join(await darwinUserTempDir(), "multica-local-pg"),
     logFile: join(logsDir, "postgres.log"),
   };
-  const copy = dialogCopy(getLocale());
-
-  await mkdir(logsDir, { recursive: true });
-  // Keep the previous launch's logs one generation back.
-  await Promise.all(
-    LOG_FILES.map((name) =>
-      rename(join(logsDir, name), join(logsDir, `${name}.1`)).catch(() => {}),
-    ),
-  );
-  const log = (message: string) =>
-    appendFile(
-      join(logsDir, "backend.log"),
-      `${new Date().toISOString()} ${message}\n`,
-    ).catch(() => {});
-
   const verificationCode = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const env = backendEnv({
     base: process.env,
@@ -72,11 +93,12 @@ export async function launchLocalBackend(
     runCommand(file, args, { env, input });
 
   let server: ChildProcess | null = null;
+  let serverReady = false;
   let serverStopRequested = false;
 
-  const backend = createLocalBackend(
+  return createLocalBackend(
     {
-      stopOrphanServer: () => stopOrphanServer(pidFile, serverBin),
+      stopOrphanServer: () => stopOrphanServer(pidFile),
       startPostgres: () => startPostgres(postgres, run),
       migrate: async () => {
         const { code, output } = await runCommand(join(backendDir, "migrate"), ["up"], {
@@ -89,7 +111,7 @@ export async function launchLocalBackend(
       startServer: async () => {
         // cwd is where the server finds its migrations directory.
         const child = await startServer({
-          serverBin,
+          serverBin: join(backendDir, "server"),
           cwd: backendDir,
           env,
           logFile: join(logsDir, "server.log"),
@@ -97,7 +119,8 @@ export async function launchLocalBackend(
         });
         server = child;
         child.once("exit", (code, signal) => {
-          if (serverStopRequested) return;
+          // An exit during startup is reported by the start failure instead.
+          if (!serverReady || serverStopRequested) return;
           void log(`server exited unexpectedly (code ${code ?? signal})`);
           void dialog
             .showMessageBox({
@@ -111,6 +134,7 @@ export async function launchLocalBackend(
             });
         });
         await waitForServerReady(child, LOCAL_API_URL);
+        serverReady = true;
       },
       signIn: () =>
         requestLocalSessionToken({
@@ -126,21 +150,6 @@ export async function launchLocalBackend(
     },
     (error) => void log(`automatic sign-in failed: ${errorMessage(error)}`),
   );
-  stopOnQuit(backend, log);
-
-  try {
-    return { ok: true, sessionToken: await backend.start() };
-  } catch (error) {
-    await log(`start failed: ${errorMessage(error)}`);
-    const { response } = await dialog.showMessageBox({
-      type: "error",
-      message: copy.startFailed,
-      detail: `${errorMessage(error).slice(0, 1000)}\n\n${copy.logs(logsDir)}`,
-      buttons: [copy.openLogs, copy.quit],
-    });
-    if (response === 0) await shell.openPath(logsDir);
-    return { ok: false };
-  }
 }
 
 /**
@@ -184,6 +193,8 @@ async function loadOrCreateSecret(path: string): Promise<string> {
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+type DialogCopy = ReturnType<typeof dialogCopy>;
 
 function dialogCopy(locale: string) {
   return resolveDialogLocale(locale).startsWith("zh")
