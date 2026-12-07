@@ -35,23 +35,33 @@ export async function startPostgres(
   await writeFile(join(layout.dataDir, SETTINGS_FILE), settings(layout.socketDir));
   await mkdir(layout.socketDir, { recursive: true, mode: 0o700 });
 
-  const pgCtl = join(layout.binDir, "pg_ctl");
   // A postmaster left behind by a force-quit still owns the data directory.
-  const status = await run(pgCtl, ["-D", layout.dataDir, "status"]);
-  if (status.code === 0) await stopPostgres(layout, run);
+  await stopPostgres(layout, run);
   await expectSuccess(
     "pg_ctl start",
-    run(pgCtl, ["-D", layout.dataDir, "-l", layout.logFile, "-w", "-t", "60", "start"]),
+    run(join(layout.binDir, "pg_ctl"), [
+      "-D",
+      layout.dataDir,
+      "-l",
+      layout.logFile,
+      "-w",
+      "-t",
+      "60",
+      "start",
+    ]),
   );
 }
 
+/** Stops the postmaster when one is running on the data directory. */
 export async function stopPostgres(
   layout: PostgresLayout,
   run: PostgresRunner,
 ): Promise<void> {
+  const pgCtl = join(layout.binDir, "pg_ctl");
+  if ((await run(pgCtl, ["-D", layout.dataDir, "status"])).code !== 0) return;
   await expectSuccess(
     "pg_ctl stop",
-    run(join(layout.binDir, "pg_ctl"), ["-D", layout.dataDir, "-m", "fast", "-w", "stop"]),
+    run(pgCtl, ["-D", layout.dataDir, "-m", "fast", "-w", "stop"]),
   );
 }
 

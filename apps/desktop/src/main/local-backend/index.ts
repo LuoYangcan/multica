@@ -2,7 +2,6 @@ import { app, dialog, shell } from "electron";
 import type { ChildProcess } from "child_process";
 import { randomBytes, randomInt } from "crypto";
 import { appendFile, mkdir, readFile, rename, writeFile } from "fs/promises";
-import { tmpdir } from "os";
 import { join } from "path";
 import { resolveDialogLocale } from "../dialog-locale";
 import { requestLocalSessionToken } from "./auto-login";
@@ -10,7 +9,7 @@ import { backendEnv } from "./backend-env";
 import { LOCAL_ACCOUNT_EMAIL, LOCAL_API_URL } from "./edition";
 import { createLocalBackend, type LocalBackend } from "./lifecycle";
 import { startPostgres, stopPostgres, type PostgresRunner } from "./postgres";
-import { runCommand } from "./run-command";
+import { expectSuccess, runCommand } from "./run-command";
 import {
   startServer,
   stopOrphanServer,
@@ -41,8 +40,9 @@ export async function launchLocalBackend(
     binDir: join(backendDir, "postgres", "bin"),
     dataDir: join(userData, "pgdata"),
     // macOS caps socket paths at 104 bytes, which a path under Application
-    // Support can exceed; the per-user temp dir is short and private.
-    socketDir: join(tmpdir(), "multica-local-pg"),
+    // Support can exceed. The per-user temp dir is short and private; it is
+    // read from the system because $TMPDIR is whatever launched the app.
+    socketDir: join(await darwinUserTempDir(), "multica-local-pg"),
     logFile: join(logsDir, "postgres.log"),
   };
   const copy = dialogCopy(getLocale());
@@ -163,6 +163,14 @@ function stopOnQuit(backend: LocalBackend, log: (message: string) => Promise<voi
         app.quit();
       });
   });
+}
+
+async function darwinUserTempDir(): Promise<string> {
+  const output = await expectSuccess(
+    "getconf DARWIN_USER_TEMP_DIR",
+    runCommand("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"], { env: process.env }),
+  );
+  return output.trim();
 }
 
 async function loadOrCreateSecret(path: string): Promise<string> {
