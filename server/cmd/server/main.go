@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -314,6 +315,12 @@ func jwtSecretBootError(jwtSecret, appEnv string) error {
 // metrics/profiling servers' 30s for keep-alive-heavy CLI and daemon clients.
 // ReadTimeout and WriteTimeout are deliberately left zero so WebSocket upgrades
 // (/ws, /api/daemon/ws) on this listener aren't killed mid-connection.
+// mainListenAddr binds every interface unless listenHost names one, as an
+// embedded single-machine deployment does with 127.0.0.1.
+func mainListenAddr(listenHost, port string) string {
+	return net.JoinHostPort(listenHost, port)
+}
+
 func newMainHTTPServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
@@ -745,7 +752,7 @@ func main() {
 	// the scheduler's Run goroutine starts so the field write is race-free.
 	heartbeatScheduler.RecoveryNotifier = h
 
-	srv := newMainHTTPServer(":"+port, r)
+	srv := newMainHTTPServer(mainListenAddr(os.Getenv("MULTICA_LISTEN_HOST"), port), r)
 	collabCallbackServer := newCollabCallbackServer(h, os.Getenv("COLLAB_CALLBACK_ADDR"))
 	profilingServer := profiling.NewServer()
 	maintenanceServer, maintenanceErr := maintenance.NewServer(os.Getenv("MAINTENANCE_PORT"), maintenance.NewService(pool, maintenance.StatusCategory{}))

@@ -358,6 +358,22 @@ func TestJWTSecretBootError(t *testing.T) {
 // silently reintroduce the Slowloris exposure or start killing uploads and
 // long-lived WebSocket connections mid-stream — none of which the rest of the
 // suite would catch.
+func TestMainListenAddr(t *testing.T) {
+	tests := []struct {
+		host string
+		want string
+	}{
+		{host: "", want: ":8080"},
+		{host: "127.0.0.1", want: "127.0.0.1:8080"},
+		{host: "::1", want: "[::1]:8080"},
+	}
+	for _, tt := range tests {
+		if got := mainListenAddr(tt.host, "8080"); got != tt.want {
+			t.Errorf("mainListenAddr(%q, \"8080\") = %q, want %q", tt.host, got, tt.want)
+		}
+	}
+}
+
 func TestNewMainHTTPServerTimeouts(t *testing.T) {
 	srv := newMainHTTPServer(":8080", nil)
 
