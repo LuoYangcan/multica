@@ -1,0 +1,44 @@
+# "Multica Local": the single-machine edition built by scripts/package-local.mjs
+# (macOS arm64 only). It carries its own server, migrations, and PostgreSQL
+# under Resources/backend. Its own appId and name let it install beside
+# Multica; with no publish feed and no multica:// scheme it never updates into
+# Multica or takes its links.
+appId: ai.multica.desktop.local
+productName: Multica Local
+directories:
+  buildResources: build
+  output: dist-local
+files:
+  - "!**/.vscode/*"
+  - "!src/*"
+  - "!electron.vite.config.*"
+  - "!{.eslintignore,.eslintrc.cjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}"
+  - "!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}"
+  - "!dist/**"
+  - "!dist-local/**"
+  - "!build-local/**"
+extraResources:
+  - from: ../../LICENSE
+    to: LICENSE
+  - from: ../../NOTICE
+    to: NOTICE
+  - from: build-local/backend
+    to: backend
+asarUnpack:
+  - resources/**
+mac:
+  minimumSystemVersion: "13.0.0"
+  extendInfo:
+    NSMicrophoneUsageDescription: Multica uses the microphone for voice input when you dictate into chat or comments.
+  target:
+    - dmg
+  artifactName: multica-local-${version}-mac-${arch}.${ext}
+  # Ad-hoc signature for a locally built app. The hardened runtime only matters
+  # for notarization and would reject the ad-hoc signed PostgreSQL libraries.
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+dmg:
+  artifactName: multica-local-${version}-mac-${arch}.${ext}
+publish: null
+npmRebuild: false

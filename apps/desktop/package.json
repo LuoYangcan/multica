@@ -29,6 +29,7 @@
     "preview": "electron-vite preview",
     "package": "node scripts/package.mjs",
     "package:all": "node scripts/package.mjs --all-platforms --publish never",
+    "package:local": "node scripts/package-local.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "postinstall": "electron-builder install-app-deps"

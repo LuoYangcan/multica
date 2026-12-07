@@ -9,3 +9,6 @@ resources/bin/
 # Speech engine staged at build time (scripts/bundle-voice-engine.mjs)
 resources/voice-engine/
 /.perf-builds
+# Local edition staging and output (scripts/package-local.mjs)
+build-local/
+dist-local/
